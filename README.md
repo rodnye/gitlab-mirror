@@ -31,7 +31,8 @@ docker compose logs -f
 | `SYNC_INTERVAL_SECONDS` | `600` | Time between cycle starts |
 | `WORKERS` | `4` | Repos in parallel. `1` = one at a time, `8` = eight at once |
 | `INCLUDE_ARCHIVED` | `true` | Include archived repos |
-| `EXCLUDE_REPOS` | empty | Comma-separated list of repos to skip |
+| `INCLUDE_REPOS` | `*` | Comma-separated glob patterns of repos to replicate (e.g. `zas-*,onlizas-*`). Case-insensitive |
+| `EXCLUDE_REPOS` | empty | Comma-separated names or glob patterns of repos to skip. Wins over `INCLUDE_REPOS` |
 | `GIT_TIMEOUT_SECONDS` | `1800` | Timeout per git command |
 | `RETRIES` | `2` | Retries per repo if it fails |
 
@@ -40,6 +41,8 @@ docker compose logs -f
 - New repos on GitHub are automatically created (private) in the GitLab group.
 - If a cycle takes longer than the interval, the next one starts when it finishes (they never overlap).
 - Last cycle result in `data/status.json`.
+- Repo filters are matched against the GitHub name (`*`, `?`, `[abc]`). A pattern that matches nothing logs a warning.
+- Repos that stop matching the filters are **not** removed from GitLab or `data/repos`; they just stop being synced.
 - Empty repos are created in GitLab but nothing is pushed until they have commits.
 - GitHub names invalid for GitLab (e.g., `.github`) are normalized (`github`).
 - Repos deleted on GitHub are **not** deleted in GitLab (only branches and tags are synced).

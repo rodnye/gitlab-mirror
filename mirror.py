@@ -8,6 +8,7 @@ Each cycle:
      fetch to local bare clone -> push to GitLab.
 """
 import base64
+import fnmatch
 import fcntl
 import json
 import logging
@@ -59,7 +60,15 @@ GITLAB_VERIFY_SSL = env_bool("GITLAB_VERIFY_SSL", "true")
 INTERVAL = int(env("SYNC_INTERVAL_SECONDS", "600"))
 WORKERS = max(1, int(env("WORKERS", "4")))
 INCLUDE_ARCHIVED = env_bool("INCLUDE_ARCHIVED", "true")
-EXCLUDE = {x.strip() for x in env("EXCLUDE_REPOS", "").split(",") if x.strip()}
+
+
+def patterns(name, default=""):
+    """Comma-separated glob patterns, lowercased for case-insensitive matching."""
+    return [x.strip().lower() for x in (env(name) or default).split(",") if x.strip()]
+
+
+INCLUDE = patterns("INCLUDE_REPOS", "*")
+EXCLUDE = patterns("EXCLUDE_REPOS")
 GIT_TIMEOUT = int(env("GIT_TIMEOUT_SECONDS", "1800"))
 RETRIES = max(0, int(env("RETRIES", "2")))
 
@@ -228,13 +237,21 @@ def list_github_repos():
         if len(data) < 100:
             break
         page += 1
-    out = []
+    out, unused = [], set(INCLUDE + EXCLUDE)
     for r in repos:
-        if r["name"] in EXCLUDE:
+        name = r["name"].lower()
+        inc = [p for p in INCLUDE if fnmatch.fnmatchcase(name, p)]
+        exc = [p for p in EXCLUDE if fnmatch.fnmatchcase(name, p)]
+        unused.difference_update(inc + exc)
+        if not inc or exc:
             continue
         if r.get("archived") and not INCLUDE_ARCHIVED:
             continue
         out.append(r)
+    for p in sorted(unused):
+        log.warning("Pattern %r in INCLUDE_REPOS/EXCLUDE_REPOS matches no GitHub repo", p)
+    if len(out) != len(repos):
+        log.info("Filters: %d of %d GitHub repos selected", len(out), len(repos))
     return out
 
 
