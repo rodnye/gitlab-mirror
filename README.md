@@ -1,51 +1,51 @@
 # gitlab-mirror
 
-Espejo periódico de una organización de GitHub (repos privados incluidos) hacia un grupo de GitLab
-auto-hospedado. Solo ramas y tags. Mantiene un clon bare local por repo en `./data/repos`.
+Periodic mirror of a GitHub organization (including private repos) to a self-hosted
+GitLab group. Branches and tags only. Maintains a local bare clone per repo in `./data/repos`.
 
-## Uso
+## Usage
 
 ```bash
-cp .env.example .env      # completa las variables obligatorias
+cp .env.example .env      # fill in required variables
 docker compose up -d --build
 docker compose logs -f
 ```
 
-## Variables obligatorias
+## Required variables
 
-| Variable | Descripción |
+| Variable | Description |
 |---|---|
-| `GITHUB_ORG` | Organización de GitHub a replicar |
-| `GITHUB_TOKEN` | PAT con acceso de lectura a los repos (classic: scope `repo`; fine-grained: Contents + Metadata en modo lectura). Si la org usa SSO, autoriza el token |
-| `GITLAB_URL` | URL base de tu GitLab, sin barra final |
-| `GITLAB_TOKEN` | PAT de GitLab con scope `api` y permiso para crear proyectos en el grupo destino |
+| `GITHUB_ORG` | GitHub organization to replicate |
+| `GITHUB_TOKEN` | PAT with read access to repos (classic: scope `repo`; fine-grained: Contents + Metadata in read mode). If the org uses SSO, authorize the token |
+| `GITLAB_URL` | Base URL of your GitLab instance, without trailing slash |
+| `GITLAB_TOKEN` | GitLab PAT with `api` scope and permission to create projects in the target group |
 
-## Variables opcionales
+## Optional variables
 
-| Variable | Por defecto | Descripción |
+| Variable | Default | Description |
 |---|---|---|
-| `GITLAB_GROUP` | valor de `GITHUB_ORG` | Grupo destino en GitLab (debe existir; admite `grupo/subgrupo`) |
-| `GITHUB_URL` | `https://github.com` | Cámbialo para GitHub Enterprise Server |
-| `GITHUB_API` | deducida de `GITHUB_URL` | URL de la API de GitHub |
-| `GITLAB_VERIFY_SSL` | `true` | `false` si usas certificado autofirmado |
-| `SYNC_INTERVAL_SECONDS` | `600` | Tiempo entre inicios de ciclo |
-| `WORKERS` | `4` | Repos en paralelo. `1` = uno a uno, `8` = ocho a la vez |
-| `INCLUDE_ARCHIVED` | `true` | Incluir repos archivados |
-| `EXCLUDE_REPOS` | vacío | Lista separada por comas de repos a omitir |
-| `GIT_TIMEOUT_SECONDS` | `1800` | Timeout por comando git |
-| `RETRIES` | `2` | Reintentos por repo si falla |
+| `GITLAB_GROUP` | value of `GITHUB_ORG` | Target group in GitLab (must exist; supports `group/subgroup`) |
+| `GITHUB_URL` | `https://github.com` | Change for GitHub Enterprise Server |
+| `GITHUB_API` | derived from `GITHUB_URL` | GitHub API URL |
+| `GITLAB_VERIFY_SSL` | `true` | `false` if using self-signed certificate |
+| `SYNC_INTERVAL_SECONDS` | `600` | Time between cycle starts |
+| `WORKERS` | `4` | Repos in parallel. `1` = one at a time, `8` = eight at once |
+| `INCLUDE_ARCHIVED` | `true` | Include archived repos |
+| `EXCLUDE_REPOS` | empty | Comma-separated list of repos to skip |
+| `GIT_TIMEOUT_SECONDS` | `1800` | Timeout per git command |
+| `RETRIES` | `2` | Retries per repo if it fails |
 
-## Comportamiento
+## Behavior
 
-- Repos nuevos en GitHub se crean automáticamente (privados) en el grupo de GitLab.
-- Si un ciclo tarda más que el intervalo, el siguiente arranca al terminar (nunca se solapan).
-- Resultado del último ciclo en `data/status.json`.
-- Repos vacíos se crean en GitLab pero no se empuja nada hasta que tengan commits.
-- Nombres de GitHub no válidos para GitLab (ej. `.github`) se normalizan (`github`).
-- Los repos eliminados en GitHub **no** se borran en GitLab (solo se sincronizan ramas y tags).
-- Para forzar re-clonar un repo corrupto: borra `data/repos/<repo>.git`.
+- New repos on GitHub are automatically created (private) in the GitLab group.
+- If a cycle takes longer than the interval, the next one starts when it finishes (they never overlap).
+- Last cycle result in `data/status.json`.
+- Empty repos are created in GitLab but nothing is pushed until they have commits.
+- GitHub names invalid for GitLab (e.g., `.github`) are normalized (`github`).
+- Repos deleted on GitHub are **not** deleted in GitLab (only branches and tags are synced).
+- To force re-cloning a corrupt repo: delete `data/repos/<repo>.git`.
 
-## Red de Docker
+## Docker network
 
-Si tu GitLab corre en otro `docker-compose`, une este contenedor a la misma red descomentando
-el bloque `networks` en `docker-compose.yml`, y usa el nombre interno en `GITLAB_URL`.
+If your GitLab runs in another `docker-compose`, join this container to the same network by uncommenting
+the `networks` block in `docker-compose.yml`, and use the internal name in `GITLAB_URL`.

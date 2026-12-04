@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Espejo GitHub (org/usuario) -> GitLab (grupo). Solo ramas y tags.
+"""Mirror GitHub (org/user) -> GitLab (group). Branches and tags only.
 
-Cada ciclo:
-  1. Lista los repos de la organización en GitHub (privados incluidos).
-  2. Lista los proyectos del grupo en GitLab y crea los que falten.
-  3. Encola cada repo en un pool de WORKERS hilos:
-     fetch al clon local (bare) -> push a GitLab.
+Each cycle:
+  1. Lists repos from the organization on GitHub (including private ones).
+  2. Lists projects in the GitLab group and creates missing ones.
+  3. Enqueues each repo in a pool of WORKERS threads:
+     fetch to local bare clone -> push to GitLab.
 """
 import base64
 import fcntl
@@ -28,12 +28,12 @@ from pathlib import Path
 
 
 # --------------------------------------------------------------------------- #
-# Configuración
+# Configuration
 # --------------------------------------------------------------------------- #
 def env(name, default=None, required=False):
     value = os.environ.get(name, default)
     if required and not value:
-        sys.exit(f"ERROR: falta la variable de entorno {name}")
+        sys.exit(f"ERROR: missing environment variable {name}")
     return value
 
 
@@ -41,7 +41,7 @@ def env_bool(name, default="true"):
     return env(name, default).strip().lower() in ("1", "true", "yes", "y", "on")
 
 
-# GitHub (origen)
+# GitHub (source)
 GITHUB_URL = env("GITHUB_URL", "https://github.com").rstrip("/")
 GITHUB_ORG = env("GITHUB_ORG", required=True)
 GITHUB_TOKEN = env("GITHUB_TOKEN", required=True)
@@ -50,7 +50,7 @@ _default_api = (
 )
 GITHUB_API = env("GITHUB_API", _default_api).rstrip("/")
 
-# GitLab (destino)
+# GitLab (destination)
 GITLAB_URL = env("GITLAB_URL", required=True).rstrip("/")
 GITLAB_TOKEN = env("GITLAB_TOKEN", required=True)
 GITLAB_GROUP = env("GITLAB_GROUP") or GITHUB_ORG
@@ -77,10 +77,10 @@ log = logging.getLogger("mirror")
 
 
 # --------------------------------------------------------------------------- #
-# Utilidades
+# Utilities
 # --------------------------------------------------------------------------- #
 def scrub(text):
-    """Enmascara tokens en cualquier texto que vaya a logs."""
+    """Masks tokens in any text that goes to logs."""
     for secret in (GITHUB_TOKEN, GITLAB_TOKEN):
         if secret:
             text = text.replace(secret, "***")
@@ -94,7 +94,7 @@ def basic_header(user, token):
 
 
 def gl_path(name):
-    """Convierte un nombre de repo de GitHub en un path válido de GitLab."""
+    """Converts a GitHub repo name into a valid GitLab path."""
     p = re.sub(r"[^A-Za-z0-9_.-]", "-", name)
     p = re.sub(r"^[^A-Za-z0-9_]+", "", p)
     while True:
@@ -117,7 +117,7 @@ class GitError(Exception):
 
 
 # --------------------------------------------------------------------------- #
-# Clientes HTTP (GitHub / GitLab)
+# HTTP Clients (GitHub / GitLab)
 # --------------------------------------------------------------------------- #
 class Api:
     def __init__(self, base, headers, verify=True):
@@ -186,14 +186,14 @@ def git(args, cwd=None, check=True):
             timeout=GIT_TIMEOUT,
         )
     except subprocess.TimeoutExpired:
-        raise GitError(f"timeout ({GIT_TIMEOUT}s) en: git {args[0]}") from None
+        raise GitError(f"timeout ({GIT_TIMEOUT}s) in: git {args[0]}") from None
     if check and p.returncode != 0:
-        raise GitError(scrub(f"git {args[0]} falló: {p.stderr.strip()[-800:]}"))
+        raise GitError(scrub(f"git {args[0]} failed: {p.stderr.strip()[-800:]}"))
     return p
 
 
 def ensure_mirror(mirror: Path, name: str):
-    """Crea el clon bare local (solo heads y tags) si no existe."""
+    """Creates the local bare clone (heads and tags only) if it doesn't exist."""
     if (mirror / "HEAD").exists():
         return
     mirror.mkdir(parents=True, exist_ok=True)
@@ -210,7 +210,7 @@ def has_refs(mirror: Path):
 
 
 # --------------------------------------------------------------------------- #
-# GitLab: grupo, proyectos, protección de ramas
+# GitLab: group, projects, branch protection
 # --------------------------------------------------------------------------- #
 @dataclass
 class Ctx:
@@ -274,12 +274,12 @@ def get_or_create_project(repo, path, ctx: Ctx):
         )
         ctx.projects[path] = project
         ctx.fresh.add(path)
-        log.info("Proyecto creado en GitLab: %s/%s", GITLAB_GROUP, path)
+        log.info("Project created in GitLab: %s/%s", GITLAB_GROUP, path)
         return project
 
 
 def ensure_force_push(project_id):
-    """Permite force-push en ramas protegidas. Devuelve True si cambió algo."""
+    """Allows force-push on protected branches. Returns True if something changed."""
     changed = False
     branches = gitlab.request("GET", f"/projects/{project_id}/protected_branches?per_page=100") or []
     for pb in branches:
@@ -299,16 +299,16 @@ def push(mirror: Path, path: str, project: dict):
     p = git(cmd, cwd=mirror, check=False)
     if p.returncode == 0:
         return
-    # Probable rama protegida: habilitar force-push y reintentar una vez
+    # Likely protected branch: enable force-push and retry once
     if ensure_force_push(project["id"]):
         p = git(cmd, cwd=mirror, check=False)
         if p.returncode == 0:
             return
-    raise GitError(scrub(f"git push falló: {p.stderr.strip()[-800:]}"))
+    raise GitError(scrub(f"git push failed: {p.stderr.strip()[-800:]}"))
 
 
 # --------------------------------------------------------------------------- #
-# Sincronización por repo
+# Per-repo synchronization
 # --------------------------------------------------------------------------- #
 def sync_repo(repo, ctx: Ctx):
     name = repo["name"]
@@ -336,7 +336,7 @@ def sync_repo(repo, ctx: Ctx):
         try:
             gitlab.request("PUT", f"/projects/{project['id']}", {"default_branch": default_branch})
         except ApiError as e:
-            log.warning("%s: no se pudo fijar default_branch (%s)", name, e)
+            log.warning("%s: could not set default_branch (%s)", name, e)
         ensure_force_push(project["id"])
         with ctx.lock:
             ctx.fresh.discard(path)
@@ -357,14 +357,14 @@ def sync_with_retries(repo, ctx: Ctx):
             return name, status, None
         except Exception as e:  # noqa: BLE001
             last = scrub(str(e))
-            log.warning("%s: intento %d/%d falló: %s", name, attempt, RETRIES + 1, last)
+            log.warning("%s: attempt %d/%d failed: %s", name, attempt, RETRIES + 1, last)
             if attempt <= RETRIES:
                 STOP.wait(min(5 * attempt, 30))
     return name, "error", last
 
 
 # --------------------------------------------------------------------------- #
-# Ciclo
+# Cycle
 # --------------------------------------------------------------------------- #
 def write_status(data):
     tmp = DATA_DIR / "status.json.tmp"
@@ -377,7 +377,7 @@ def run_cycle():
     repos = list_github_repos()
     group_id, projects = load_gitlab_group()
     new = [r["name"] for r in repos if gl_path(r["name"]) not in projects]
-    log.info("Ciclo: %d repos en GitHub, %d proyectos en GitLab, %d nuevos. Workers=%d",
+    log.info("Cycle: %d repos on GitHub, %d projects in GitLab, %d new. Workers=%d",
              len(repos), len(projects), len(new), WORKERS)
 
     ctx = Ctx(group_id=group_id, projects=projects)
@@ -394,11 +394,11 @@ def run_cycle():
                 results[status] += 1
 
     duration = time.time() - started
-    log.info("Fin de ciclo en %.0fs: %s, errores=%d", duration, results, len(errors))
+    log.info("End of cycle in %.0fs: %s, errors=%d", duration, results, len(errors))
     for n, e in errors.items():
         log.error("  ERROR %s: %s", n, e)
     if duration > INTERVAL:
-        log.warning("El ciclo tardó más que el intervalo (%ds). Considera subir WORKERS.", INTERVAL)
+        log.warning("The cycle took longer than the interval (%ds). Consider increasing WORKERS.", INTERVAL)
 
     write_status({
         "started": time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(started)),
@@ -416,21 +416,21 @@ def main():
     try:
         fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
-        sys.exit("ERROR: ya hay otra instancia usando este DATA_DIR")
+        sys.exit("ERROR: another instance is already using this DATA_DIR")
 
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: STOP.set())
 
-    log.info("Iniciando espejo %s/%s -> %s/%s cada %ds",
+    log.info("Starting mirror %s/%s -> %s/%s every %ds",
              GITHUB_URL, GITHUB_ORG, GITLAB_URL, GITLAB_GROUP, INTERVAL)
     while not STOP.is_set():
         t0 = time.monotonic()
         try:
             run_cycle()
         except Exception:  # noqa: BLE001
-            log.exception("Fallo general del ciclo")
+            log.exception("General cycle failure")
         STOP.wait(max(0, INTERVAL - (time.monotonic() - t0)))
-    log.info("Detenido.")
+    log.info("Stopped.")
 
 
 if __name__ == "__main__":

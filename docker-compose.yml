@@ -6,10 +6,4 @@ services:
     env_file: .env
     volumes:
       - ./data:/data
-    # Si tu GitLab corre en otra red de Docker y quieres llegar a él por nombre
-    # interno, descomenta y ajusta:
-    # networks:
-    #   - gitlab_net
-    # networks:
-    #   gitlab_net:
-    #     external: true
+
